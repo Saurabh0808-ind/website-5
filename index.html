@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KERNEL://CORE — OS Kernel Visualization</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#03060a;font-family:'JetBrains Mono',monospace;color:#b0c0d0;user-select:none}
+#canvas-container{position:fixed;top:0;left:0;width:100%;height:100%;z-index:1}
+
+/* Cinematic overlays */
+#vignette{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;background:radial-gradient(ellipse at center,transparent 30%,rgba(0,0,0,0.5) 100%)}
+#scanlines{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:6;background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,8,16,0.05) 2px,rgba(0,8,16,0.05) 4px)}
+
+/* HUD Panels */
+.hud{position:fixed;z-index:20;pointer-events:none;background:rgba(3,8,14,0.85);border:1px solid rgba(60,120,180,0.25);backdrop-filter:blur(10px)}
+.hud::before,.hud::after{content:'';position:absolute;width:8px;height:8px;border:1px solid rgba(60,120,180,0.5)}
+.hud::before{top:-1px;left:-1px;border-right:none;border-bottom:none}
+.hud::after{bottom:-1px;right:-1px;border-left:none;border-top:none}
+
+/* Top Bar */
+#top-bar{top:14px;left:14px;right:14px;height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+#brand{display:flex;align-items:baseline;gap:12px}
+#brand h1{font-family:'Rajdhani',sans-serif;font-size:17px;font-weight:700;color:#e8c87a;letter-spacing:3px;text-shadow:0 0 20px rgba(232,200,122,0.2)}
+#brand span{font-size:9px;color:#4a7090;letter-spacing:2px}
+#status{display:flex;gap:10px}
+.pill{font-size:9px;letter-spacing:1px;padding:4px 10px;border:1px solid rgba(60,120,180,0.2);color:#5a80a0;background:rgba(6,14,22,0.6)}
+.pill.on{border-color:rgba(232,200,122,0.3);color:#e8c87a;background:rgba(232,200,122,0.06)}
+
+/* Left Telemetry */
+#telemetry{top:64px;left:14px;width:210px;padding:14px;pointer-events:auto}
+.tele-header{font-size:8px;color:#4a7090;letter-spacing:3px;margin-bottom:10px;border-bottom:1px solid rgba(60,120,180,0.1);padding-bottom:6px}
+.tele-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid rgba(60,120,180,0.05)}
+.tele-label{font-size:9px;color:#4a7090;letter-spacing:1px}
+.tele-val{font-size:11px;color:#7ab0c8;font-weight:500;font-family:'Rajdhani',sans-serif}
+.tele-val.gold{color:#e8c87a}
+.tele-val.green{color:#7ab88a}
+.tele-val.orange{color:#d4a070}
+.tele-bar{width:100%;height:2px;background:rgba(60,120,180,0.08);margin-top:3px}
+.tele-fill{height:100%;background:linear-gradient(90deg,#3a6a8a,#6aa0b8);transition:width 0.4s;width:0%}
+
+/* Right Detail Panel */
+#detail-panel{top:64px;right:14px;width:300px;max-height:calc(100vh - 120px);padding:18px;pointer-events:auto;transform:translateX(330px);transition:transform 0.35s cubic-bezier(0.16,1,0.3,1)}
+#detail-panel.open{transform:translateX(0)}
+#detail-panel h3{font-family:'Rajdhani',sans-serif;font-size:14px;color:#e8c87a;letter-spacing:2px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(232,200,122,0.12)}
+#detail-panel p{font-size:10px;line-height:1.8;color:#8a9aaa}
+#detail-close{position:absolute;top:10px;right:12px;background:none;border:none;color:#5a80a0;font-size:18px;cursor:pointer;opacity:0.5;transition:0.2s;pointer-events:auto}
+#detail-close:hover{opacity:1;color:#e8c87a}
+
+/* Center Title (brief, auto-hides) */
+#act-center{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;text-align:center;opacity:0;transition:opacity 0.5s}
+#act-center.show{opacity:1}
+#act-center h2{font-family:'Rajdhani',sans-serif;font-size:13px;color:#e8c87a;letter-spacing:5px;text-shadow:0 0 20px rgba(232,200,122,0.15)}
+#act-center p{font-size:9px;color:#4a7090;letter-spacing:1px;margin-top:6px;max-width:420px}
+
+/* Boot Terminal */
+#boot-term{position:fixed;bottom:80px;left:14px;z-index:20;pointer-events:none;font-size:11px;color:#7ab88a;line-height:1.7;text-shadow:0 0 6px rgba(122,184,138,0.2);background:rgba(3,8,14,0.7);padding:12px 16px;border-left:2px solid rgba(122,184,138,0.25);max-width:400px}
+#boot-term .c{display:inline-block;width:7px;height:13px;background:#7ab88a;animation:b 0.8s step-end infinite;vertical-align:middle;margin-left:2px}
+@keyframes b{50%{opacity:0}}
+
+/* How Caption */
+#how-cap{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;background:rgba(3,8,14,0.9);border:1px solid rgba(232,200,122,0.15);padding:10px 24px;font-size:11px;color:#e8c87a;letter-spacing:1px;opacity:0;transition:opacity 0.4s;font-family:'Rajdhani',sans-serif;font-weight:500}
+#how-cap.show{opacity:1}
+
+/* Conclusion */
+#conclusion{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:20;text-align:center;pointer-events:none;opacity:0;transition:opacity 1.2s}
+#conclusion.show{opacity:1}
+#conclusion h2{font-family:'Rajdhani',sans-serif;font-size:24px;color:#e8c87a;letter-spacing:3px;line-height:1.4;text-shadow:0 0 25px rgba(232,200,122,0.15);margin-bottom:14px}
+#conclusion p{font-size:12px;color:#5a80a0;letter-spacing:2px}
+
+/* Syscalls Panel */
+#syscall-panel{position:fixed;top:64px;right:14px;width:230px;z-index:20;background:rgba(3,8,14,0.92);border:1px solid rgba(60,120,180,0.15);padding:16px;opacity:0;pointer-events:none;transform:translateX(15px);transition:all 0.3s}
+#syscall-panel.show{opacity:1;pointer-events:auto;transform:translateX(0)}
+#syscall-panel h4{font-size:9px;color:#7ab88a;letter-spacing:3px;margin-bottom:10px;border-bottom:1px solid rgba(122,184,138,0.1);padding-bottom:6px}
+.syscall-row{font-size:10px;padding:7px 10px;color:#6a8aaa;cursor:pointer;transition:0.2s;border-left:2px solid transparent;margin-bottom:2px}
+.syscall-row:hover{color:#9aabb8;border-left-color:#7ab88a;background:rgba(122,184,138,0.04)}
+.syscall-row.on{color:#7ab88a;border-left-color:#7ab88a;background:rgba(122,184,138,0.06)}
+
+/* Bottom Nav */
+#bottom-nav{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);padding:10px 18px;display:flex;align-items:center;gap:5px;pointer-events:auto}
+.nav-btn{width:30px;height:28px;display:flex;align-items:center;justify-content:center;font-size:9px;color:#4a7090;letter-spacing:1px;border:1px solid rgba(60,120,180,0.15);background:rgba(6,14,22,0.6);cursor:pointer;transition:0.25s;font-family:'Rajdhani',sans-serif;font-weight:600}
+.nav-btn:hover{border-color:rgba(232,200,122,0.25);color:#7a90a8}
+.nav-btn.active{border-color:rgba(232,200,122,0.35);color:#e8c87a;background:rgba(232,200,122,0.06);box-shadow:0 0 12px rgba(232,200,122,0.08)}
+.nav-arrow{width:28px;height:28px;background:rgba(6,14,22,0.6);border:1px solid rgba(60,120,180,0.15);color:#4a7090;font-family:'Rajdhani';font-size:12px;font-weight:700;cursor:pointer;transition:0.2s}
+.nav-arrow:hover{border-color:rgba(232,200,122,0.25);color:#e8c87a}
+
+/* Kernel Type Panel */
+#type-panel{margin-top:12px;padding-top:10px;border-top:1px solid rgba(60,120,180,0.08);display:none}
+#type-panel h4{font-size:8px;color:#4a7090;letter-spacing:2px;margin-bottom:6px}
+.type-opt{display:block;width:100%;background:rgba(6,14,22,0.5);border:1px solid rgba(60,120,180,0.12);color:#5a80a0;font-family:'JetBrains Mono';font-size:9px;letter-spacing:1px;padding:5px 10px;margin-bottom:3px;cursor:pointer;text-align:left;transition:0.2s}
+.type-opt:hover{border-color:rgba(232,200,122,0.2);color:#8a9aaa}
+.type-opt.on{border-color:rgba(232,200,122,0.3);color:#e8c87a;background:rgba(232,200,122,0.05)}
+
+/* Fallback */
+#fallback{position:fixed;top:0;left:0;width:100%;height:100%;z-index:100;background:#03060a;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#fallback.on{display:flex}
+#fallback h1{font-family:'Rajdhani';font-size:22px;color:#c07050;letter-spacing:5px;margin-bottom:14px}
+#fallback p{font-size:11px;color:#4a7090;max-width:380px;line-height:1.7}
+
+/* Hint */
+#hint{position:fixed;bottom:16px;right:18px;z-index:20;font-size:8px;color:rgba(90,128,160,0.3);letter-spacing:1px}
+
+/* Responsive */
+@media(max-width:800px){#telemetry{display:none}#detail-panel{width:250px}#act-center h2{font-size:11px}}
+@media(max-width:600px){#detail-panel{width:200px}#act-center p{display:none}}
+</style>
+</head>
+<body>
+<div id="canvas-container"></div>
+<div id="vignette"></div>
+<div id="scanlines"></div>
+
+<!-- TOP -->
+<div id="top-bar" class="hud">
+  <div id="brand"><h1>KERNEL://CORE</h1><span>OS KERNEL VISUALIZER v3.0</span></div>
+  <div id="status"><div class="pill" id="pill-quality">QUALITY: AUTO</div><div class="pill on" id="pill-state">STATE: ONLINE</div></div>
+</div>
+
+<!-- LEFT TELEMETRY -->
+<div id="telemetry" class="hud">
+  <div class="tele-header">SYSTEM TELEMETRY</div>
+  <div class="tele-row"><span class="tele-label">ACTIVE PROCS</span><span class="tele-val gold" id="t-proc">0</span></div>
+  <div class="tele-bar"><div class="tele-fill" id="b-proc"></div></div>
+  <div class="tele-row"><span class="tele-label">MEM ALLOCATED</span><span class="tele-val" id="t-mem">0 / 0 MB</span></div>
+  <div class="tele-bar"><div class="tele-fill" id="b-mem"></div></div>
+  <div class="tele-row"><span class="tele-label">ARCHITECTURE</span><span class="tele-val green" id="t-type">—</span></div>
+  <div class="tele-row"><span class="tele-label">CURRENT ACT</span><span class="tele-val orange" id="t-act">BOOT</span></div>
+  <div id="type-panel">
+    <h4>ARCHITECTURE SELECT</h4>
+    <button class="type-opt on" data-t="mono">MONOLITHIC (Linux)</button>
+    <button class="type-opt" data-t="micro">MICROKERNEL (QNX)</button>
+    <button class="type-opt" data-t="hybrid">HYBRID (Windows NT)</button>
+  </div>
+</div>
+
+<!-- RIGHT DETAIL -->
+<div id="detail-panel" class="hud">
+  <button id="detail-close">×</button>
+  <h3 id="d-title"></h3>
+  <div id="d-content"></div>
+</div>
+
+<!-- CENTER TITLE -->
+<div id="act-center"><h2 id="a-title"></h2><p id="a-desc"></p></div>
+
+<!-- BOOT TERMINAL -->
+<div id="boot-term"></div>
+
+<!-- HOW CAPTION -->
+<div id="how-cap"></div>
+
+<!-- CONCLUSION -->
+<div id="conclusion"><h2 id="c-line1"></h2><p id="c-line2"></p></div>
+
+<!-- SYSCALL PANEL -->
+<div id="syscall-panel">
+  <h4>SYSTEM CALL INTERFACE</h4>
+  <div class="syscall-row" data-c="fork">fork() — Create Process</div>
+  <div class="syscall-row" data-c="read">read() — Read File</div>
+  <div class="syscall-row" data-c="write">write() — Write File</div>
+  <div class="syscall-row" data-c="mmap">mmap() — Allocate Memory</div>
+  <div class="syscall-row" data-c="ioctl">ioctl() — Access Device</div>
+</div>
+
+<!-- BOTTOM NAV -->
+<div id="bottom-nav" class="hud">
+  <button class="nav-arrow" id="prev">◀</button>
+  <div class="nav-btn active" data-a="0">01</div>
+  <div class="nav-btn" data-a="1">02</div>
+  <div class="nav-btn" data-a="2">03</div>
+  <div class="nav-btn" data-a="3">04</div>
+  <div class="nav-btn" data-a="4">05</div>
+  <div class="nav-btn" data-a="5">06</div>
+  <div class="nav-btn" data-a="6">07</div>
+  <button class="nav-arrow" id="next">▶</button>
+</div>
+
+<!-- FALLBACK -->
+<div id="fallback"><h1>REACTOR OFFLINE</h1><p>WebGL context unavailable.<br>Enable hardware acceleration in your browser settings.</p></div>
+
+<div id="hint">SCROLL • ZOOM / DRAG • ORBIT / 1-7 • ACTS</div>
+
+<script type="importmap">{"imports":{"three":"https://esm.sh/three@0.160.0","three/addons/":"https://esm.sh/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="kernel-core.js"></script>
+</body>
+</html>
